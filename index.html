@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chem Detective: Chemical Bonding</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React and ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Babel for in-browser JSX compilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Firebase Compat SDKs (Required for older pattern or simple setups) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    
+    <!-- Phosphor Icons (Safe for React) -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-8px); } 100% { transform: translateY(0px); } }
+        
+        body { background-color: #020617; /* slate-950 */ }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        .animate-float { animation: float 4s ease-in-out infinite; }
+        
+        /* Premium 3D Rotating Atom CSS (Scaled to 75% of original) */
+        .perspective-1000 { perspective: 1000px; }
+        .atom-ring { transform-style: preserve-3d; }
+        .ring-1 { animation: spin1 4s linear infinite; }
+        .ring-2 { animation: spin2 5s linear infinite; }
+        .ring-3 { animation: spin3 6s linear infinite; }
+
+        @keyframes spin1 {
+            0% { transform: rotateX(70deg) rotateY(0deg) rotateZ(0deg); }
+            100% { transform: rotateX(70deg) rotateY(0deg) rotateZ(360deg); }
+        }
+        @keyframes spin2 {
+            0% { transform: rotateX(70deg) rotateY(60deg) rotateZ(0deg); }
+            100% { transform: rotateX(70deg) rotateY(60deg) rotateZ(360deg); }
+        }
+        @keyframes spin3 {
+            0% { transform: rotateX(70deg) rotateY(120deg) rotateZ(0deg); }
+            100% { transform: rotateX(70deg) rotateY(120deg) rotateZ(360deg); }
+        }
+
+        /* Custom Scrollbar for the Vault and Chat */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body class="text-slate-200 font-sans selection:bg-indigo-500/30">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- FIREBASE CONFIGURATION ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDRO8liDHigDRzV0jpHn3c4SmDlC-l3qLc",
+            authDomain: "chem-detective-2026.firebaseapp.com",
+            projectId: "chem-detective-2026",
+            storageBucket: "chem-detective-2026.firebasestorage.app",
+            messagingSenderId: "477655926627",
+            appId: "1:477655926627:web:2a7d12a0163b54af5ab556"
+        };
+        
+        let db, auth;
+        try {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            auth = firebase.auth();
+            db = firebase.firestore();
+        } catch (e) { 
+            console.error("Firebase Init Error", e); 
+        }
+
+        // --- GEMINI PRODUCTION CONFIGURATION ---
+        const GEMINI_KEY = "AIzaSyDgBn6OrP2RU2OpQglYRDBhyH_4WD941TI";
+
+        // --- REUSABLE ICON COMPONENT ---
+        const Icon = ({ name, className }) => {
+            const iconMap = {
+                'microscope': 'ph-microscope', 'database': 'ph-database', 'atom': 'ph-atom',
+                'arrow-right': 'ph-arrow-right', 'grid': 'ph-squares-four', 'check': 'ph-check-bold',
+                'share-2': 'ph-share-network', 'bot': 'ph-robot', 'user': 'ph-user',
+                'arrow-left': 'ph-arrow-left', 'eye': 'ph-eye', 'alert-triangle': 'ph-warning',
+                'pen-tool': 'ph-pen-nib', 'x-circle': 'ph-x-circle', 'check-circle': 'ph-check-circle',
+                'x': 'ph-x', 'pie-chart': 'ph-chart-pie', 'lock': 'ph-lock-key'
+            };
+            const mappedName = iconMap[name] || `ph-${name}`;
+            return <i className={`ph ${mappedName} ${className}`}></i>;
+        };
+
+        // --- 75% SCALE 3D ROTATING ATOM MODEL ---
+        const RotatingAtomModel = () => (
+            <div className="relative w-36 h-36 md:w-44 md:h-44 flex items-center justify-center animate-float mx-auto perspective-1000 mb-8 mt-4">
+                {/* Outer Glow */}
+                <div className="absolute inset-0 bg-indigo-500 blur-[80px] opacity-25 rounded-full"></div>
+                
+                {/* Nucleus */}
+                <div className="absolute w-8 h-8 md:w-10 md:h-10 bg-gradient-to-br from-indigo-400 to-cyan-400 rounded-full shadow-[0_0_20px_#818cf8] z-20"></div>
+                
+                {/* Orbiting rings */}
+                <div className="absolute w-full h-full border-[2.5px] border-indigo-500/20 rounded-full border-t-indigo-400 atom-ring ring-1 shadow-[inset_0_0_15px_rgba(99,102,241,0.1)]">
+                    <div className="w-2 h-2 bg-indigo-300 rounded-full absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 shadow-[0_0_10px_#818cf8]"></div>
+                </div>
+                
+                <div className="absolute w-full h-full border-[2.5px] border-cyan-500/20 rounded-full border-t-cyan-400 atom-ring ring-2 shadow-[inset_0_0_15px_rgba(6,182,212,0.1)]">
+                    <div className="w-2 h-2 bg-cyan-300 rounded-full absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 shadow-[0_0_10px_#22d3ee]"></div>
+                </div>
+                
+                <div className="absolute w-full h-full border-[2.5px] border-sky-500/20 rounded-full border-t-sky-400 atom-ring ring-3 shadow-[inset_0_0_15px_rgba(14,165,233,0.1)]">
+                    <div className="w-2 h-2 bg-sky-300 rounded-full absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 shadow-[0_0_10px_#38bdf8]"></div>
+                </div>
+            </div>
+        );
+
+        // --- CONTEXTUAL MODULE SVGs (Compact Sizing) ---
+        const IonicLatticeSVG = () => (
+            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_0_15px_rgba(99,102,241,0.3)]">
+                {[0, 1, 2].map(row => 
+                    [0, 1, 2].map(col => {
+                        const isPositive = (row + col) % 2 === 0;
+                        return (
+                            <g key={`${row}-${col}`} transform={`translate(${col * 30 + 20}, ${row * 30 + 20})`}>
+                                <circle r="12" fill={isPositive ? '#6366f1' : '#f43f5e'} className="opacity-90" />
+                                <text x="0" y="4" textAnchor="middle" fill="white" fontSize="12" fontWeight="bold">{isPositive ? '+' : '-'}</text>
+                            </g>
+                        );
+                    })
+                )}
+                <line x1="20" y1="20" x2="80" y2="20" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+                <line x1="20" y1="50" x2="80" y2="50" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+                <line x1="20" y1="80" x2="80" y2="80" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+                <line x1="20" y1="20" x2="20" y2="80" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+                <line x1="50" y1="20" x2="50" y2="80" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+                <line x1="80" y1="20" x2="80" y2="80" stroke="#475569" strokeWidth="2" strokeDasharray="4" className="opacity-50 -z-10" />
+            </svg>
+        );
+
+        const IonicConductivitySVG = () => (
+            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_0_15px_rgba(99,102,241,0.3)]">
+                <path d="M 20 20 L 20 90 L 80 90 L 80 20" fill="none" stroke="#64748b" strokeWidth="4" />
+                <rect x="22" y="50" width="56" height="38" fill="#1e293b" />
+                <rect x="30" y="10" width="10" height="70" fill="#94a3b8" />
+                <rect x="60" y="10" width="10" height="70" fill="#94a3b8" />
+                <circle cx="45" cy="65" r="6" fill="#6366f1" /> <text x="45" y="68" textAnchor="middle" fill="white" fontSize="8" fontWeight="bold">+</text>
+                <circle cx="55" cy="75" r="6" fill="#f43f5e" /> <text x="55" y="78" textAnchor="middle" fill="white" fontSize="8" fontWeight="bold">-</text>
+                <circle cx="70" cy="60" r="6" fill="#6366f1" /> <text x="70" y="63" textAnchor="middle" fill="white" fontSize="8" fontWeight="bold">+</text>
+                <circle cx="35" cy="80" r="6" fill="#f43f5e" /> <text x="35" y="83" textAnchor="middle" fill="white" fontSize="8" fontWeight="bold">-</text>
+                <path d="M 35 10 L 35 5 L 65 5 L 65 10" fill="none" stroke="#fbbf24" strokeWidth="2" strokeDasharray="2" />
+                <circle cx="50" cy="5" r="5" fill="#fbbf24" className="animate-pulse" />
+            </svg>
+        );
+
+        const CovalentMoleculesSVG = () => (
+            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_0_15px_rgba(6,182,212,0.3)]">
+                <g transform="translate(30, 30)">
+                    <circle cx="-8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                    <circle cx="8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                </g>
+                <g transform="translate(70, 40)">
+                    <circle cx="-8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                    <circle cx="8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                </g>
+                <g transform="translate(45, 75)">
+                    <circle cx="-8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                    <circle cx="8" cy="0" r="10" fill="#06b6d4" className="opacity-90" />
+                </g>
+                <line x1="38" y1="38" x2="62" y2="40" stroke="#f472b6" strokeWidth="2" strokeDasharray="4" className="opacity-70 animate-pulse" />
+                <line x1="38" y1="38" x2="45" y2="65" stroke="#f472b6" strokeWidth="2" strokeDasharray="4" className="opacity-70 animate-pulse" />
+                <line x1="70" y1="50" x2="53" y2="70" stroke="#f472b6" strokeWidth="2" strokeDasharray="4" className="opacity-70 animate-pulse" />
+            </svg>
+        );
+
+        const PropertySVG = ({ type }) => (
+            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg">
+                <rect x="20" y="20" width="60" height="60" rx="10" fill="#1e293b" stroke="#475569" strokeWidth="2" />
+                <text x="50" y="55" textAnchor="middle" fill="#cbd5e1" fontSize="24" fontWeight="bold">?</text>
+                <circle cx="80" cy="20" r="8" fill={type === 'ionic' ? '#6366f1' : '#06b6d4'} className="animate-bounce" />
+            </svg>
+        );
+
+        // --- SOCRATIC PEDAGOGICAL AGENT (Stable Production Model) ---
+        const SocraticAgent = ({ topic, concept, studentAnswer, onHelpRequested }) => {
+            const [chat, setChat] = useState([]);
+            const [loading, setLoading] = useState(false);
+            const [isOpen, setIsOpen] = useState(false);
+            const chatEndRef = useRef(null);
+
+            useEffect(() => {
+                if (chatEndRef.current) {
+                    chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+                }
+            }, [chat]);
+
+            const askGemini = async () => {
+                if (!studentAnswer.trim()) return;
+                setLoading(true);
+                setIsOpen(true);
+                onHelpRequested(); 
+                
+                const prompt = `You are a strict but helpful Socratic Chemistry Tutor for Sec 4 G2 students. 
+                Topic: ${topic}. 
+                Required Concept: ${concept}. 
+                The student's current answer is: "${studentAnswer}". 
+                Do NOT give the direct answer. Point out what is missing or wrong in their answer based on the Required Concept. Ask ONE short, guiding question to help them realize the correct reasoning. Maximum 2 sentences. Keep vocabulary simple.`;
+
+                try {
+                    const apiKey = GEMINI_KEY;
+                    // Upgraded to stable, active gemini-2.5-flash-lite production model
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    });
+                    const data = await res.json();
+                    
+                    let botReply = "Let's think about the structure. What happens to the particles when state changes?";
+                    if (data.candidates && data.candidates[0].content && data.candidates[0].content.parts) {
+                         botReply = data.candidates[0].content.parts[0].text;
+                    }
+                    
+                    setChat(prev => [...prev, { user: studentAnswer, bot: botReply }]);
+                } catch (e) {
+                    console.error(e);
+                    setChat(prev => [...prev, { user: studentAnswer, bot: "System error connecting to Pedagogical Agent. Please review your textbook notes on this structure." }]);
+                }
+                setLoading(false);
+            };
+
+            return (
+                <div className="mt-4">
+                    <button 
+                        onClick={askGemini} 
+                        disabled={loading || !studentAnswer.trim()} 
+                        className="bg-slate-800 hover:bg-slate-700 text-indigo-400 border border-slate-700 font-bold py-2 px-4 rounded-lg flex items-center gap-2 text-sm transition-colors disabled:opacity-50"
+                    >
+                        <Icon name="bot" className="w-4 h-4" /> 
+                        {loading ? 'Agent Analyzing...' : 'Ask Pedagogical Agent for a Hint'}
+                    </button>
+                    
+                    {isOpen && chat.length > 0 && (
+                        <div className="mt-4 bg-slate-950 border border-indigo-500/30 rounded-xl p-4 space-y-4 max-h-60 overflow-y-auto">
+                            {chat.map((msg, i) => (
+                                <div key={i} className="space-y-3 text-sm animate-fade-in">
+                                    <div className="flex gap-3">
+                                        <div className="w-6 h-6 rounded-full bg-slate-700 flex items-center justify-center flex-shrink-0"><Icon name="user" className="w-3 h-3 text-slate-300" /></div>
+                                        <p className="text-slate-300 pt-0.5">"{msg.user}"</p>
+                                    </div>
+                                    <div className="flex gap-3">
+                                        <div className="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center flex-shrink-0"><Icon name="bot" className="w-3 h-3 text-white" /></div>
+                                        <p className="text-indigo-300 pt-0.5 leading-relaxed">{msg.bot}</p>
+                                    </div>
+                                </div>
+                            ))}
+                            <div ref={chatEndRef} />
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- SMART INTERACTIVE QUESTION COMPONENT (Fast Lite-powered Evaluator) ---
+        const SmartQuestionBlock = ({ title, question, modelAnswer, svg: Svg, onSuccess, logTelemetry, colorTheme = 'indigo' }) => {
+            const [ans, setAns] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [feedback, setFeedback] = useState(null);
+
+            const colors = {
+                indigo: { bg: 'bg-indigo-600', text: 'text-indigo-400', border: 'border-indigo-500' },
+                cyan: { bg: 'bg-cyan-600', text: 'text-cyan-400', border: 'border-cyan-500' }
+            };
+            const c = colors[colorTheme];
+
+            const evaluate = async () => {
+                if (!ans.trim()) return;
+                setLoading(true);
+                
+                const prompt = `You are a helpful Socratic Chemistry Tutor evaluating a student's answer.
+                Question: ${question}
+                Model Answer: ${modelAnswer}
+                Student Answer: ${ans}
+                
+                Task: Evaluate if the student understands the core concept. 
+                - Be MODERATELY STRICT: They must include essential chemistry keywords found in the model answer (e.g. 'lattice', 'electrostatic', 'intermolecular', 'mobile ions', 'fixed positions').
+                - Ignore minor grammar/spelling.
+                - If incorrect/missing keywords, provide 1 short Socratic question as feedback (max 2 sentences) to guide them. DO NOT give the direct answer.
+                - Return ONLY JSON: {"isCorrect": boolean, "feedback": "string"}`;
+
+                try {
+                    // Upgraded to stable, active gemini-2.5-flash-lite production model
+                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${GEMINI_KEY}`, {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    });
+                    const d = await res.json();
+                    const rawText = d.candidates[0].content.parts[0].text.replace(/```json/g, '').replace(/```/g, '').trim();
+                    const result = JSON.parse(rawText);
+                    
+                    setFeedback(result);
+                    logTelemetry(title, result.isCorrect, ans, result.feedback);
+                    
+                    if (result.isCorrect) setTimeout(onSuccess, 2000);
+                } catch (e) {
+                    setFeedback({ isCorrect: false, feedback: "Error connecting to Agent. Please check your keywords and try again." });
+                }
+                setLoading(false);
+            };
+
+            return (
+                <div className="bg-slate-900 p-8 rounded-3xl border border-slate-800 shadow-xl animate-fade-in">
+                    <h2 className={`text-2xl font-bold text-white mb-6 flex items-center gap-2`}><Icon name="pen-tool" className={c.text} /> {title}</h2>
+                    
+                    <div className="flex flex-col md:flex-row gap-8 mb-6">
+                        {/* Compact SVG Image frame */}
+                        <div className="w-24 h-24 sm:w-32 sm:h-32 bg-slate-950 rounded-2xl border border-slate-800 p-4 flex items-center justify-center flex-shrink-0 shadow-inner">
+                            <Svg />
+                        </div>
+                        <div className="w-full space-y-4">
+                            <div className={`p-4 rounded-xl border-l-4 bg-slate-950/50 ${c.border}`}>
+                                <p className="font-semibold text-white text-lg leading-relaxed">{question}</p>
+                            </div>
+                            <textarea 
+                                value={ans} 
+                                onChange={(e) => { setAns(e.target.value); setFeedback(null); }}
+                                placeholder="Draft your explanation using relevant chemistry keywords..."
+                                className="w-full h-32 bg-slate-950 border border-slate-700 rounded-xl p-4 text-white focus:outline-none focus:border-indigo-500 resize-none transition-all shadow-inner"
+                                disabled={feedback?.isCorrect}
+                            ></textarea>
+                            
+                            <SocraticAgent 
+                                topic={title}
+                                concept={modelAnswer}
+                                studentAnswer={ans}
+                                onHelpRequested={() => logTelemetry(`${title} (Hint Request)`, false, ans, "Requested Socratic Assist")}
+                            />
+                        </div>
+                    </div>
+
+                    {feedback && !feedback.isCorrect && (
+                        <div className="mb-6 p-4 bg-rose-950/40 border border-rose-500/30 rounded-xl animate-fade-in flex gap-4">
+                            <div className="w-8 h-8 rounded-full bg-rose-500/20 flex items-center justify-center flex-shrink-0"><Icon name="bot" className="w-4 h-4 text-rose-400" /></div>
+                            <div>
+                                <p className="font-bold text-rose-400 mb-1">Agent Feedback: Missing Concepts</p>
+                                <p className="text-slate-300 text-sm leading-relaxed">{feedback.feedback}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {feedback && feedback.isCorrect && (
+                        <div className="mb-6 p-4 bg-emerald-950/40 border border-emerald-500/30 rounded-xl animate-fade-in flex gap-4">
+                            <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center flex-shrink-0"><Icon name="check-circle" className="w-4 h-4 text-emerald-400" /></div>
+                            <div>
+                                <p className="font-bold text-emerald-400 mb-1">Analysis Verified</p>
+                                <p className="text-emerald-300/80 text-sm">{feedback.feedback}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    <button 
+                        onClick={evaluate} 
+                        disabled={loading || !ans.trim() || feedback?.isCorrect} 
+                        className={`w-full font-bold py-4 rounded-xl transition-all flex items-center justify-center gap-2 ${feedback?.isCorrect ? 'bg-emerald-600 text-white' : `${c.bg} hover:opacity-90 text-white disabled:opacity-50`}`}
+                    >
+                        {loading ? <><Icon name="bot" className="w-5 h-5 animate-pulse" /> AGENT ANALYZING...</> : feedback?.isCorrect ? <><Icon name="check" className="w-5 h-5" /> VERIFIED</> : 'SUBMIT FOR ANALYSIS'}
+                    </button>
+                </div>
+            );
+        };
+
+        // --- SUBMODULES (Sleek Progression Layouts) ---
+        const IonicModule = ({ onComplete, onBack, logTelemetry }) => {
+            const [stage, setStage] = useState(1);
+            return (
+                <div className="max-w-4xl mx-auto animate-fade-in space-y-6">
+                    <button onClick={onBack} className="text-slate-400 hover:text-white flex items-center gap-2 text-sm font-bold transition-colors mb-4"><Icon name="arrow-left" className="w-4 h-4" /> Abort Mission</button>
+                    <div className="flex gap-2 mb-6">
+                        {[1, 2, 3].map(step => <div key={step} className={`h-2 flex-1 rounded-full transition-colors ${stage === step ? 'bg-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.5)]' : (stage > step ? 'bg-emerald-500' : 'bg-slate-800')}`}></div>)}
+                    </div>
+                    {stage === 1 && <SmartQuestionBlock title="Phase 1: Melting & Boiling Points" question="Using structure and bonding, explain why ionic compounds have high melting and boiling points." modelAnswer="Ions in ionic compounds are held in a giant ionic lattice structure. Oppositely charged ions are held together by strong electrostatic forces of attraction, which require a lot of energy to overcome. Therefore, ionic compounds have high boiling and melting points." svg={IonicLatticeSVG} onSuccess={() => setStage(2)} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="indigo" />}
+                    {stage === 2 && <SmartQuestionBlock title="Phase 2: Electrical Conductivity" question="Explain why solid ionic compounds do not conduct electricity, but molten and aqueous ionic compounds do." modelAnswer="Ions in solid ionic compounds are held in fixed positions. They cannot move to conduct electricity. However, in the molten and aqueous states, they are free to move to conduct electricity." svg={IonicConductivitySVG} onSuccess={() => setStage(3)} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="indigo" />}
+                    {stage === 3 && <SmartQuestionBlock title="Phase 3: Other Physical Properties" question="State one other physical property of typical ionic compounds (e.g., related to solubility)." modelAnswer="Ionic compounds are soluble in water and insoluble in organic solvents." svg={() => <PropertySVG type="ionic" />} onSuccess={onComplete} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="indigo" />}
+                </div>
+            );
+        };
+
+        const CovalentModule = ({ onComplete, onBack, logTelemetry }) => {
+            const [stage, setStage] = useState(1);
+            return (
+                <div className="max-w-4xl mx-auto animate-fade-in space-y-6">
+                    <button onClick={onBack} className="text-slate-400 hover:text-white flex items-center gap-2 text-sm font-bold transition-colors mb-4"><Icon name="arrow-left" className="w-4 h-4" /> Abort Mission</button>
+                    <div className="flex gap-2 mb-6">
+                        {[1, 2, 3].map(step => <div key={step} className={`h-2 flex-1 rounded-full transition-colors ${stage === step ? 'bg-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]' : (stage > step ? 'bg-emerald-500' : 'bg-slate-800')}`}></div>)}
+                    </div>
+                    {stage === 1 && <SmartQuestionBlock title="Phase 1: Melting & Boiling Points" question="Using structure and bonding, explain why simple covalent molecules have low melting and boiling points." modelAnswer="Covalent molecules exist as simple molecules. The weak intermolecular forces between the molecules do not require a lot of energy to overcome them, hence covalent molecules have low boiling and melting points." svg={CovalentMoleculesSVG} onSuccess={() => setStage(2)} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="cyan" />}
+                    {stage === 2 && <SmartQuestionBlock title="Phase 2: Electrical Conductivity" question="Explain why simple covalent substances typically do not conduct electricity in any state." modelAnswer="Covalent molecules do not conduct electricity in all states as they do not have mobile ions or electrons." svg={IonicConductivitySVG} onSuccess={() => setStage(3)} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="cyan" />}
+                    {stage === 3 && <SmartQuestionBlock title="Phase 3: Other Physical Properties" question="State one other physical property of simple covalent molecules (e.g., related to solubility)." modelAnswer="Covalent molecules are usually insoluble in water and soluble in organic solvents." svg={() => <PropertySVG type="covalent" />} onSuccess={onComplete} logTelemetry={(title, succ, ans, feed) => logTelemetry(title, succ, ans, feed)} colorTheme="cyan" />}
+                </div>
+            );
+        };
+
+        // --- SECURE TEACHER TELEMETRY Command Center ---
+        const TeacherVault = ({ onClose, db, user }) => {
+            const [isUnlocked, setIsUnlocked] = useState(false);
+            const [pin, setPin] = useState("");
+            const [pinError, setPinError] = useState(false);
+            const [telemetry, setTelemetry] = useState([]);
+            const [activeTab, setActiveTab] = useState('overview');
+            const [selectedStudent, setSelectedStudent] = useState(null);
+
+            useEffect(() => {
+                if (!user || !isUnlocked || !db) return;
+                const unsubscribe = db.collection('chem_responses').onSnapshot(snapshot => {
+                    const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    setTelemetry(data.sort((a, b) => b.timestamp - a.timestamp));
+                });
+                return () => unsubscribe();
+            }, [user, isUnlocked, db]);
+
+            const agentAnalysis = useMemo(() => {
+                const students = {};
+                telemetry.forEach(log => {
+                    if (!students[log.studentName]) students[log.studentName] = { successes: 0, failures: 0 };
+                    log.result === 'success' ? students[log.studentName].successes++ : students[log.studentName].failures++;
+                });
+                const categorized = { mastered: [], almost: [], revision: [] };
+                Object.keys(students).forEach(name => {
+                    const stats = students[name];
+                    const rate = (stats.successes + stats.failures) === 0 ? 0 : stats.successes / (stats.successes + stats.failures);
+                    if (rate >= 0.8) categorized.mastered.push({ name, ...stats });
+                    else if (rate >= 0.5) categorized.almost.push({ name, ...stats });
+                    else categorized.revision.push({ name, ...stats });
+                });
+                return categorized;
+            }, [telemetry]);
+
+            const studentsList = useMemo(() => [...new Set(telemetry.map(t => t.studentName))].sort(), [telemetry]);
+            const studentLogs = useMemo(() => telemetry.filter(t => t.studentName === selectedStudent), [telemetry, selectedStudent]);
+
+            useEffect(() => { if (studentsList.length > 0 && !selectedStudent) setSelectedStudent(studentsList[0]); }, [studentsList]);
+
+            const handleUnlock = () => {
+                if (pin === "0000") { setIsUnlocked(true); setPinError(false); } 
+                else { setPinError(true); setPin(""); }
+            };
+
+            if (!isUnlocked) {
+                return (
+                    <div className="flex flex-col items-center justify-center p-4 h-[80vh] relative animate-fade-in">
+                        <button onClick={onClose} className="absolute top-0 right-0 bg-slate-800 p-3 rounded-full hover:bg-slate-700 transition-colors"><Icon name="x" className="w-5 h-5 text-white"/></button>
+                        <div className="bg-slate-900 p-10 rounded-3xl border border-slate-800 max-w-sm w-full text-center shadow-2xl">
+                            <div className="w-16 h-16 bg-indigo-500/20 rounded-2xl flex items-center justify-center mx-auto mb-6"><Icon name="lock" className="w-8 h-8 text-indigo-400" /></div>
+                            <h2 className="text-2xl font-bold mb-2 text-white">Teacher Vault</h2>
+                            <p className="text-slate-400 text-sm mb-6">Access Chem Detective Telemetry</p>
+                            <input type="password" value={pin} onChange={e => {setPin(e.target.value); setPinError(false);}} onKeyDown={e => e.key === 'Enter' && handleUnlock()} placeholder="Enter Access PIN" className="w-full bg-slate-950 border border-slate-700 rounded-xl p-4 text-center text-lg mb-4 text-white outline-none focus:border-indigo-500 tracking-[0.5em]" />
+                            {pinError && <p className="text-rose-500 text-sm mb-4 font-bold">Invalid Authorization Code.</p>}
+                            <button onClick={handleUnlock} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-4 rounded-xl transition-colors">Unlock Dashboard</button>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="animate-fade-in space-y-8 max-w-6xl mx-auto w-full">
+                    <div className="flex justify-between items-center bg-slate-900 p-6 rounded-2xl border border-slate-800 shadow-md">
+                        <div>
+                            <h2 className="text-2xl font-bold text-white flex items-center gap-3"><Icon name="database" className="text-indigo-400"/> Vault Command Center</h2>
+                            <p className="text-slate-400 mt-1">Viewing secure telemetry for all active cadets.</p>
+                        </div>
+                        <button onClick={onClose} className="bg-slate-800 text-white hover:bg-slate-700 px-6 py-3 rounded-xl font-bold text-sm transition-colors border border-slate-700 flex items-center gap-2"><Icon name="lock" className="w-4 h-4"/> Lock Vault</button>
+                    </div>
+
+                    <div className="flex gap-6 border-b border-slate-800">
+                        <button onClick={() => setActiveTab('overview')} className={`pb-3 font-bold text-sm transition-colors border-b-2 flex items-center gap-2 ${activeTab === 'overview' ? 'border-indigo-500 text-indigo-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}><Icon name="pie-chart" className="w-4 h-4"/> Agentic Overview</button>
+                        <button onClick={() => setActiveTab('responses')} className={`pb-3 font-bold text-sm transition-colors border-b-2 flex items-center gap-2 ${activeTab === 'responses' ? 'border-indigo-500 text-indigo-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}><Icon name="user" className="w-4 h-4"/> Cadet Responses</button>
+                    </div>
+
+                    {activeTab === 'overview' ? (
+                        <div className="space-y-8 animate-fade-in">
+                            <div className="grid lg:grid-cols-3 gap-6">
+                                <div className="bg-slate-900/80 border border-emerald-500/30 rounded-2xl p-6 shadow-lg"><h3 className="font-bold text-emerald-400 text-lg mb-4 border-b border-emerald-500/20 pb-2">Concepts Mastered <span className="float-right bg-emerald-900/80 text-emerald-300 px-3 rounded-full text-sm">{agentAnalysis.mastered.length}</span></h3><div className="space-y-3">{agentAnalysis.mastered.map(s => <div key={s.name} className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-sm flex justify-between"><span className="font-bold text-white">{s.name}</span><span className="text-emerald-500">{s.successes}W</span></div>)}</div></div>
+                                <div className="bg-slate-900/80 border border-amber-500/30 rounded-2xl p-6 shadow-lg"><h3 className="font-bold text-amber-400 text-lg mb-4 border-b border-amber-500/20 pb-2">Almost There <span className="float-right bg-amber-900/80 text-amber-300 px-3 rounded-full text-sm">{agentAnalysis.almost.length}</span></h3><div className="space-y-3">{agentAnalysis.almost.map(s => <div key={s.name} className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-sm flex justify-between"><span className="font-bold text-white">{s.name}</span><span className="text-amber-500">{s.successes}W</span></div>)}</div></div>
+                                <div className="bg-slate-900/80 border border-rose-500/30 rounded-2xl p-6 shadow-lg"><h3 className="font-bold text-rose-400 text-lg mb-4 border-b border-rose-500/20 pb-2">Revision Needed <span className="float-right bg-rose-900/80 text-rose-300 px-3 rounded-full text-sm">{agentAnalysis.revision.length}</span></h3><div className="space-y-3">{agentAnalysis.revision.map(s => <div key={s.name} className="bg-slate-950 p-3 rounded-xl border border-rose-500/50 text-sm flex justify-between"><span className="font-bold text-white">{s.name}</span><span className="text-rose-500">{s.failures}L</span></div>)}</div></div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col md:flex-row gap-6 h-[65vh] animate-fade-in">
+                            <div className="w-full md:w-1/3 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col overflow-hidden shadow-lg">
+                                <div className="p-4 border-b border-slate-800 bg-slate-950/50"><h3 className="font-bold text-slate-300 uppercase text-xs tracking-wider">Cadet Roster</h3></div>
+                                <div className="overflow-y-auto flex-grow divide-y divide-slate-800/50">
+                                    {studentsList.map(name => (
+                                        <button key={name} onClick={() => setSelectedStudent(name)} className={`w-full text-left p-4 transition-all flex justify-between ${selectedStudent === name ? 'bg-indigo-900/40 border-l-4 border-indigo-500 text-white' : 'hover:bg-slate-800/50 text-slate-400 border-l-4 border-transparent'}`}><span className="font-bold">{name}</span><Icon name="arrow-right" className={`w-4 h-4 ${selectedStudent === name ? 'opacity-100 text-indigo-400' : 'opacity-0'}`} /></button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="w-full md:w-2/3 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col overflow-hidden shadow-lg">
+                                <div className="p-6 border-b border-slate-800 bg-slate-950/50 flex justify-between items-center"><h3 className="font-bold text-lg text-white">Analysis: {selectedStudent || 'Select a Cadet'}</h3></div>
+                                <div className="overflow-y-auto flex-grow p-6 space-y-6">
+                                    {studentLogs.map(log => (
+                                        <div key={log.id} className="bg-slate-950 rounded-xl p-5 border border-slate-800 shadow-inner">
+                                            <div className="flex justify-between items-start mb-4">
+                                                <div><h4 className="font-bold text-indigo-400 text-lg">{log.phase} - {log.questionTitle}</h4><p className="text-xs text-slate-500 mt-1">{new Date(log.timestamp).toLocaleString()}</p></div>
+                                                {log.result === 'success' ? <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold border border-emerald-500/30">VERIFIED</span> : <span className="bg-rose-500/20 text-rose-400 px-3 py-1 rounded-full text-xs font-bold border border-rose-500/30">REVISION</span>}
+                                            </div>
+                                            <div className="space-y-4">
+                                                <div><p className="text-xs text-slate-400 uppercase font-bold mb-2">Cadet Answer</p><p className="text-slate-200 text-sm bg-slate-900 p-4 rounded-lg border border-slate-800">{log.studentAnswer}</p></div>
+                                                {log.feedback && log.result !== 'success' && <div><p className="text-xs text-indigo-400 uppercase font-bold mb-2">AI Feedback</p><p className="text-indigo-200 text-sm bg-indigo-900/30 p-4 rounded-lg border border-indigo-500/30">{log.feedback}</p></div>}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- DASHBOARD HOMEPAGE ---
+        const Home = ({ onStart, studentName, setStudentName }) => (
+            <div className="flex flex-col items-center justify-center text-center space-y-8 mt-12 animate-fade-in">
+                <RotatingAtomModel />
+                <div className="max-w-xl space-y-4">
+                    <h2 className="text-4xl font-extrabold text-white tracking-tight">Investigate the Bonding.</h2>
+                    <p className="text-lg text-slate-400 leading-relaxed font-sans">Welcome to the Chem Detective Simulator. Your mission is to analyze physical properties and deduce chemical bonding structures.</p>
+                </div>
+                <div className="w-full max-w-sm bg-slate-900/80 p-6 rounded-2xl border border-slate-800 shadow-xl backdrop-blur-sm">
+                    <input type="text" placeholder="Cadet Name" value={studentName} onChange={(e) => setStudentName(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-center text-white focus:border-indigo-500 transition-all mb-6 outline-none" />
+                    <button onClick={onStart} disabled={!studentName.trim()} className={`w-full group relative px-8 py-4 font-bold rounded-xl transition-all flex items-center justify-center gap-2 ${(studentName.trim()) ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.4)]' : 'bg-slate-800 text-slate-600 cursor-not-allowed'}`}>
+                        ENTER SIMULATION <Icon name="arrow-right" className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                    </button>
+                </div>
+            </div>
+        );
+
+        const Dashboard = ({ completedModules, onSelect }) => (
+            <div className="space-y-6 animate-fade-in max-w-4xl mx-auto">
+                <div className="bg-slate-900 p-8 rounded-3xl border border-slate-800 text-center mb-8 shadow-lg">
+                    <h2 className="text-2xl font-bold text-white mb-2">Simulation Modules</h2>
+                    <p className="text-slate-400">Observe properties and explain the Symbolic structure behind Chemical Bonds.</p>
+                </div>
+                <div className="grid md:grid-cols-2 gap-6">
+                    <button onClick={() => onSelect('ionic')} className={`p-8 rounded-3xl border text-left transition-all group ${completedModules.ionic ? 'bg-slate-900/50 border-emerald-500/30' : 'bg-slate-900 border-slate-700 hover:border-indigo-500 hover:bg-slate-800'}`}>
+                        <div className="flex justify-between items-start mb-6"><div className="p-4 rounded-2xl bg-indigo-500/20 text-indigo-400"><Icon name="grid" className="w-8 h-8" /></div>{completedModules.ionic && <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Icon name="check" className="w-3 h-3" /> VERIFIED</span>}</div>
+                        <h3 className="text-2xl font-bold text-white mb-2">Case 01: Ionic Bonds</h3>
+                        <p className="text-slate-400 text-sm">Analyze lattice structures and physical properties.</p>
+                    </button>
+                    <button onClick={() => onSelect('covalent')} className={`p-8 rounded-3xl border text-left transition-all group ${completedModules.covalent ? 'bg-slate-900/50 border-emerald-500/30' : 'bg-slate-900 border-slate-700 hover:border-cyan-500 hover:bg-slate-800'}`}>
+                        <div className="flex justify-between items-start mb-6"><div className="p-4 rounded-2xl bg-cyan-500/20 text-cyan-400"><Icon name="share-2" className="w-8 h-8" /></div>{completedModules.covalent && <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"><Icon name="check" className="w-3 h-3" /> VERIFIED</span>}</div>
+                        <h3 className="text-2xl font-bold text-white mb-2">Case 02: Covalent Bonds</h3>
+                        <p className="text-slate-400 text-sm">Analyze simple molecular structures and intermolecular forces.</p>
+                    </button>
+                </div>
+            </div>
+        );
+
+        // --- PARENT ROOT APPLICATION ---
+        function App() {
+            const [currentScreen, setCurrentScreen] = useState('home');
+            const [studentName, setStudentName] = useState('');
+            const [showTeacherView, setShowTeacherView] = useState(false);
+            const [user, setUser] = useState(null);
+            const [completedModules, setCompletedModules] = useState({ ionic: false, covalent: false });
+
+            useEffect(() => {
+                if (!auth) return;
+                auth.signInAnonymously().catch(console.error);
+                const unsubscribe = auth.onAuthStateChanged(setUser);
+                return () => unsubscribe();
+            }, []);
+
+            const submitTelemetry = async (moduleTitle, questionTitle, isSuccess, studentAnswer, feedback) => {
+                if (!studentName.trim() || !db || !user) return;
+                try {
+                    await db.collection(`chem_responses`).add({
+                        studentName, phase: moduleTitle, questionTitle,
+                        result: isSuccess ? 'success' : 'failed',
+                        studentAnswer, feedback, timestamp: Date.now(), userId: user.uid
+                    });
+                } catch (e) { console.error("Telemetry error", e); }
+            };
+
+            const markCompleted = (mod) => {
+                setCompletedModules(prev => ({ ...prev, [mod]: true }));
+                setTimeout(() => setCurrentScreen('dashboard'), 1500);
+            };
+
+            if (showTeacherView) return <TeacherVault onClose={() => setShowTeacherView(false)} db={db} user={user} />;
+
+            const renderScreen = () => {
+                switch (currentScreen) {
+                    case 'home': return <Home onStart={() => setCurrentScreen('dashboard')} studentName={studentName} setStudentName={setStudentName} />;
+                    case 'dashboard': return <Dashboard completedModules={completedModules} onSelect={setCurrentScreen} />;
+                    case 'ionic': return <IonicModule onComplete={() => markCompleted('ionic')} onBack={() => setCurrentScreen('dashboard')} logTelemetry={(q, succ, ans, feed) => submitTelemetry("Ionic Bonding", q, succ, ans, feed)} />;
+                    case 'covalent': return <CovalentModule onComplete={() => markCompleted('covalent')} onBack={() => setCurrentScreen('dashboard')} logTelemetry={(q, succ, ans, feed) => submitTelemetry("Covalent Bonding", q, succ, ans, feed)} />;
+                    default: return <Home />;
+                }
+            };
+
+            return (
+                <div className="min-h-screen p-4 md:p-6 flex flex-col max-w-5xl mx-auto">
+                    <header className="flex items-center justify-between py-4 border-b border-slate-800 mb-8">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-indigo-500/20 p-2 rounded-xl text-indigo-400 border border-indigo-500/30"><Icon name="microscope" className="w-6 h-6" /></div>
+                            <div>
+                                <h1 className="text-xl font-bold tracking-wider text-white">CHEM DETECTIVE</h1>
+                                <p className="text-xs text-indigo-400 font-mono">SEC 4 G2: CHEMICAL BONDING</p>
+                            </div>
+                        </div>
+                        <button onClick={() => setShowTeacherView(true)} className="flex items-center gap-2 text-slate-400 hover:text-indigo-400 transition-colors bg-slate-900 px-4 py-2 rounded-lg border border-slate-800 shadow-sm"><Icon name="database" className="w-4 h-4" /> <span className="text-sm font-bold">Teacher Vault</span></button>
+                    </header>
+                    <main className="flex-grow">{renderScreen()}</main>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
