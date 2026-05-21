@@ -245,7 +245,8 @@
                 Do NOT give the direct answer. Point out what is missing or wrong in their answer based on the Required Concept. Ask ONE short, guiding question to help them realize the correct reasoning. Maximum 2 sentences. Keep vocabulary simple.`;
 
                 try {
-                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+                    // Upgraded to the stronger 2.5-flash model for better reliability
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
                     const res = await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -328,21 +329,24 @@
                 - If the answer is completely off-topic, contradicts chemistry principles, or misses the main idea entirely, mark it as incorrect (isCorrect: false). Provide a guiding Socratic question as feedback (max 2 sentences) to help them realize what is missing. DO NOT give them the direct answer.
                 - If the answer captures the main idea (isCorrect: true), provide brief praise.
                 
-                Return EXACTLY AND ONLY this JSON format, with no markdown formatting or backticks:
+                Return EXACTLY AND ONLY this JSON format:
                 {"isCorrect": true, "feedback": "your feedback here"}`;
 
                 try {
-                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+                    // Upgraded model and forced JSON response mime type to prevent parsing crashes
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
                     const res = await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                        body: JSON.stringify({ 
+                            contents: [{ parts: [{ text: prompt }] }],
+                            generationConfig: { responseMimeType: "application/json" }
+                        })
                     });
                     const data = await res.json();
                     
                     if (data.candidates && data.candidates[0].content && data.candidates[0].content.parts) {
-                        let rawText = data.candidates[0].content.parts[0].text;
-                        rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
+                        const rawText = data.candidates[0].content.parts[0].text;
                         const result = JSON.parse(rawText);
                         
                         setEvaluation(result);
@@ -622,7 +626,8 @@
             }, [studentsList, selectedStudent]);
 
             const studentLogs = useMemo(() => {
-                return telemetry.filter(t => t.studentName === selectedStudent && t.action === 'Student Submission');
+                // Fixed the filter to use 'includes' since the action string contains the question title
+                return telemetry.filter(t => t.studentName === selectedStudent && t.action && t.action.includes('Student Submission'));
             }, [telemetry, selectedStudent]);
 
             const handleUnlock = () => {
@@ -761,13 +766,16 @@
                                         const parts = safeDetails.split('\n\nFeedback: ');
                                         if (parts.length === 2) { answer = parts[0].replace('Answer: ', ''); feedback = parts[1]; } 
                                         else { answer = safeDetails; }
+                                        
+                                        // Extract the specific question title for the UI
+                                        const questionTitle = log.action.split(': Student Submission')[0] || log.phase;
 
                                         return (
                                             <div key={log.id} className="bg-slate-950 rounded-xl p-5 border border-slate-800 shadow-inner">
                                                 <div className="flex justify-between items-start mb-4">
                                                     <div>
-                                                        <h4 className="font-bold text-indigo-400 text-lg">{log.phase}</h4>
-                                                        <p className="text-xs text-slate-500 font-mono mt-1">{new Date(log.timestamp).toLocaleString()}</p>
+                                                        <h4 className="font-bold text-indigo-400 text-lg">{questionTitle}</h4>
+                                                        <p className="text-xs text-slate-500 font-mono mt-1">{log.phase} • {new Date(log.timestamp).toLocaleString()}</p>
                                                     </div>
                                                     {log.result === 'success' ? 
                                                         <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 border border-emerald-500/30"><Icon name="check" className="w-3 h-3"/> MASTERY VERIFIED</span> : 
